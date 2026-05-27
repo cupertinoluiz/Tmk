@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<title>TMK Conferência</title>
+
+<script src="https://cdn.jsdelivr.net/npm/jsqr/dist/jsQR.js"></script>
+
+<style>
+
+body{
+margin:0;
+background:#111;
+color:white;
+font-family:Arial;
+}
+
+header{
+background:#1c1c1c;
+padding:15px;
+}
+
+textarea{
+width:100%;
+height:140px;
+background:#222;
+color:white;
+border:1px solid #555;
+border-radius:8px;
+padding:10px;
+box-sizing:border-box;
+font-size:16px;
+}
+
+.manual{
+display:flex;
+gap:10px;
+margin-top:10px;
+}
+
+.manual input{
+flex:1;
+padding:12px;
+border:none;
+border-radius:8px;
+font-size:16px;
+}
+
+.buttons{
+display:flex;
+gap:10px;
+margin-top:10px;
+}
+
+button{
+border:none;
+border-radius:8px;
+padding:14px 18px;
+font-weight:bold;
+cursor:pointer;
+font-size:16px;
+}
+
+.start{
+background:#00b894;
+color:white;
+}
+
+.camera{
+background:#0984e3;
+color:white;
+}
+
+.send{
+background:#6c5ce7;
+color:white;
+}
+
+.screen{
+height:35vh;
+display:flex;
+flex-direction:column;
+justify-content:center;
+align-items:center;
+text-align:center;
+transition:0.2s;
+}
+
+.idle{ background:#2d3436; }
+.ok{ background:#00b894; }
+.error{ background:#d63031; }
+.duplicate{
+background:#fdcb6e;
+color:black;
+}
+
+.status{
+font-size:42px;
+font-weight:bold;
+}
+
+.code{
+margin-top:15px;
+font-size:32px;
+word-break:break-word;
+}
+
+.message{
+margin-top:15px;
+font-size:22px;
+}
+
+.preview{
+padding:15px;
+text-align:center;
+}
+
+video{
+width:100%;
+max-width:500px;
+border-radius:12px;
+border:4px solid #333;
+}
+
+.counters{
+display:grid;
+grid-template-columns:repeat(5,1fr);
+gap:10px;
+padding:15px;
+}
+
+.card{
+background:#222;
+padding:10px;
+border-radius:8px;
+text-align:center;
+}
+
+.logs{
+padding:15px;
+display:flex;
+flex-direction:column;
+gap:8px;
+}
+
+.log{
+padding:10px;
+border-radius:8px;
+font-weight:bold;
+}
+
+.log.ok{ background:#00b894; }
+.log.error{ background:#d63031; }
+.log.duplicate{
+background:#fdcb6e;
+color:black;
+}
+
+canvas{
+display:none;
+}
+
+</style>
+</head>
+
+<body>
+
+<header>
+
+<h2>Lista de Códigos Esperados</h2>
+
+<textarea id="codeList"
+placeholder="Cole os códigos aqui"></textarea>
+
+<div class="manual">
+
+<input
+type="text"
+id="manualCode"
+placeholder="Digitar código manualmente"
+
+<button class="send"
+onclick="sendManualCode()">
+ENVIAR
+</button>
+
+</div>
+
+<div class="buttons">
+
+<button class="start"
+onclick="startConference()">
+INICIAR
+</button>
+
+<button class="camera"
+onclick="startCamera()">
+ATIVAR CÂMERA
+</button>
+
+</div>
+
+</header>
+
+<div id="screen" class="screen idle">
+
+<div id="status" class="status">
+AGUARDANDO
+</div>
+
+<div id="lastCode" class="code">
+</div>
+
+<div id="message" class="message">
+Aguardando leitura
+</div>
+
+</div>
+
+<div class="preview">
+
+<h2>Preview da câmera</h2>
+
+<video id="video" autoplay playsinline></video>
+
+<canvas id="canvas"></canvas>
+
+</div>
+
+<div class="counters">
+
+<div class="card">
+TOTAL
+<h2 id="total">0</h2>
+</div>
+
+<div class="card">
+OK
+<h2 id="ok">0</h2>
+</div>
+
+<div class="card">
+ERROS
+<h2 id="errors">0</h2>
+</div>
+
+<div class="card">
+DUP
+<h2 id="dup">0</h2>
+</div>
+
+<div class="card">
+FALTANDO
+<h2 id="missing">0</h2>
+</div>
+
+</div>
+
+<div class="logs" id="logs"></div>
+
+<script>
+
+let expected = new Set();
+let scanned = new Set();
+
+let okCount = 0;
+let errorCount = 0;
+let duplicateCount = 0;
+
+let scanning = false;
+
+const video = document.getElementById('video');
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+
+function startConference(){
+
+const raw =
+document.getElementById('codeList').value;
+
+const items = raw
+.split('\n')
+.map(x => x.trim())
+.filter(x => x !== '');
+
+expected = new Set(items);
+
+scanned = new Set();
+
+okCount = 0;
+errorCount = 0;
+duplicateCount = 0;
+
+document.getElementById('logs').innerHTML = '';
+
+updateCounters();
+
+alert('Conferência iniciada');
+}
+
+function updateCounters(){
+
+document.getElementById('total').innerText =
+expected.size;
+
+document.getElementById('ok').innerText =
+okCount;
+
+document.getElementById('errors').innerText =
+errorCount;
+
+document.getElementById('dup').innerText =
+duplicateCount;
+
+document.getElementById('missing').innerText =
+expected.size - scanned.size;
+}
+
+function showResult(type, code, msg){
+
+const screen =
+document.getElementById('screen');
+
+screen.className = 'screen ' + type;
+
+if(type === 'ok'){
+document.getElementById('status').innerText =
+'✅ CONFORME';
+}
+
+if(type === 'error'){
+document.getElementById('status').innerText =
+'❌ NÃO CONFORME';
+}
+
+if(type === 'duplicate'){
+document.getElementById('status').innerText =
+'⚠ DUPLICADO';
+}
+
+document.getElementById('lastCode').innerText =
+code;
+
+document.getElementById('message').innerText =
+msg;
+
+setTimeout(() => {
+
+screen.className = 'screen idle';
+
+document.getElementById('status').innerText =
+'AGUARDANDO';
+
+}, 700);
+}
+
+function addLog(type, text){
+
+const div =
+document.createElement('div');
+
+div.className = 'log ' + type;
+
+div.innerText = text;
+
+document.getElementById('logs').prepend(div);
+}
+
+function processCode(code){
+
+code = code.trim();
+
+if(expected.has(code)){
+
+if(scanned.has(code)){
+
+duplicateCount++;
+
+showResult(
+'duplicate',
+code,
+'PEÇA JÁ BIPADA'
+);
+
+addLog(
+'duplicate',
+'⚠ ' + code
+);
+
+}else{
+
+scanned.add(code);
+
+okCount++;
+
+showResult(
+'ok',
+code,
+'ENVIAR PARA CONFORME'
+);
+
+addLog(
+'ok',
+'✅ ' + code
+);
+}
+
+}else{
+
+errorCount++;
+
+showResult(
+'error',
+code,
+'ENVIAR PARA NÃO CONFORME'
+);
+
+addLog(
+'error',
+'❌ ' + code
+);
+}
+
+updateCounters();
+}
+
+function sendManualCode(){
+
+const input =
+document.getElementById('manualCode');
+
+processCode(input.value);
+
+input.value = '';
+}
+
+async function startCamera(){
+
+try{
+
+const stream =
+await navigator.mediaDevices.getUserMedia({
+video:{
+facingMode:'environment'
+}
+});
+
+video.srcObject = stream;
+
+scanning = true;
+
+scanQRCode();
+
+alert('Câmera ativada');
+
+}catch(err){
+
+alert(
+'Erro ao acessar câmera.\n\n' +
+err.message
+);
+}
+}
+
+function scanQRCode(){
+
+if(!scanning) return;
+
+if(video.readyState === video.HAVE_ENOUGH_DATA){
+
+canvas.width = video.videoWidth;
+canvas.height = video.videoHeight;
+
+ctx.drawImage(
+video,
+0,
+0,
+canvas.width,
+canvas.height
+);
+
+const imageData =
+ctx.getImageData(
+0,
+0,
+canvas.width,
+canvas.height
+);
+
+const code =
+jsQR(
+imageData.data,
+imageData.width,
+imageData.height
+);
+
+if(code){
+
+processCode(code.data);
+}
+}
+
+requestAnimationFrame(scanQRCode);
+}
+
+</script>
+
+</body>
+</html>
